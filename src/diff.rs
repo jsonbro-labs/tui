@@ -88,6 +88,7 @@ pub struct Comparison {
     pub selected: usize,
     pub pane: Pane,
     pub strict: bool,
+    align_budget: usize,
     how: Reading,
     /// The original with the applied changes in it, if there are any.
     merged: Option<Value>,
@@ -98,7 +99,7 @@ pub struct Comparison {
 }
 
 impl Comparison {
-    pub fn new(strict: bool, how: Reading) -> Self {
+    pub fn new(strict: bool, align_budget: usize, how: Reading) -> Self {
         Self {
             original: None,
             modified: None,
@@ -109,6 +110,7 @@ impl Comparison {
             selected: 0,
             pane: Pane::Changes,
             strict,
+            align_budget,
             how,
             merged: None,
             unsaved: false,
@@ -135,7 +137,21 @@ impl Comparison {
     }
 
     pub fn clear(&mut self) {
-        *self = Self::new(self.strict, self.how);
+        *self = Self::new(self.strict, self.align_budget, self.how);
+    }
+
+    /// Take the document off one side. The other one stays.
+    pub fn remove(&mut self, pane: Pane) -> Result<(), CoreError> {
+        match pane {
+            Pane::Modified => self.modified = None,
+            _ => {
+                self.original = None;
+                self.merged = None;
+                self.unsaved = false;
+            }
+        }
+        self.marks = [None, None];
+        self.compare()
     }
 
     /// Compare again. Changes that were applied are part of the original from then on.
@@ -148,6 +164,7 @@ impl Comparison {
             }
             let options = DiffOptions {
                 strict: self.strict,
+                array_align_budget: self.align_budget,
                 ..DiffOptions::default()
             };
             self.changes = compare(&original.value, &modified.value, &options)?;
@@ -533,7 +550,7 @@ mod tests {
         Loaded::from_bytes("test", text.as_bytes(), Default::default()).unwrap()
     }
     fn comparison(old: &str, new: &str) -> Comparison {
-        let mut comparison = Comparison::new(false, Reading::default());
+        let mut comparison = Comparison::new(false, 1_000_000, Reading::default());
         comparison.set(Pane::Original, loaded(old)).unwrap();
         comparison.set(Pane::Modified, loaded(new)).unwrap();
         comparison

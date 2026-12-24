@@ -8,6 +8,7 @@ mod document;
 mod files;
 mod graph;
 mod history;
+mod icons;
 mod outline;
 mod source;
 mod terminal;
@@ -99,6 +100,7 @@ fn run(mut args: Args) -> Result<(), Box<dyn Error>> {
         false => Config::load(args.config.as_deref())?,
     };
     theme::choose(config.theme());
+    icons::choose(config.icons);
     let settings = Settings {
         how: Reading {
             lines: args.lines,
@@ -108,15 +110,19 @@ fn run(mut args: Args) -> Result<(), Box<dyn Error>> {
         graph: config.visual == Visual::Graph,
         line_numbers: config.line_numbers,
         show_source: config.show_source,
+        split: config.split,
+        search: config.search.into(),
+        align_budget: config.array_align_budget,
     };
     let keeps_history = config.history && !args.no_history;
     let file = History::default_file().filter(|_| keeps_history);
-    let (history, problem) = match file.map(History::open) {
+    let (mut history, problem) = match file.map(History::open) {
         None => (History::default(), None),
         Some(Ok(history)) => (history, None),
         // Go on without, and leave the file alone.
         Some(Err(error)) => (History::default(), Some(error)),
     };
+    history.limits = config.limits();
     let mut app = App::new(settings, history);
     app::start(&mut app, &args.files)?;
     if let Some(error) = problem {

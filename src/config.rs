@@ -1,7 +1,10 @@
 //! The settings a user keeps in a file.
 
+use crate::history::Limits;
+use crate::icons::Icons;
 use crate::theme::{Colors, Preset, Theme};
 use crate::{files, text};
+use jsonbro_core::SearchScope;
 use serde::{Deserialize, Deserializer, de::Error};
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -17,10 +20,18 @@ pub struct Config {
     pub indent: u8,
     pub strict: bool,
     pub history: bool,
+    history_entries: usize,
+    history_entry_kb: usize,
+    history_total_mb: usize,
+    pub array_align_budget: usize,
     pub mouse: bool,
     pub line_numbers: bool,
     pub show_source: bool,
     pub visual: Visual,
+    #[serde(deserialize_with = "split")]
+    pub split: u16,
+    pub search: Scope,
+    pub icons: Icons,
     theme: Preset,
     /// Absent too when all colors below it are commented out.
     colors: Option<Colors>,
@@ -31,10 +42,17 @@ impl Default for Config {
             indent: 2,
             strict: false,
             history: true,
+            history_entries: 50,
+            history_entry_kb: 128,
+            history_total_mb: 5,
+            array_align_budget: 1_000_000,
             mouse: true,
             line_numbers: true,
             show_source: false,
             visual: Visual::Tree,
+            split: 50,
+            search: Scope::All,
+            icons: Icons::Unicode,
             theme: Preset::default(),
             colors: None,
         }
@@ -46,6 +64,30 @@ impl Default for Config {
 pub enum Visual {
     Tree,
     Graph,
+}
+
+/// What a search looks at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    All,
+    Keys,
+    Values,
+}
+impl From<Scope> for SearchScope {
+    fn from(scope: Scope) -> Self {
+        match scope {
+            Scope::All => Self::All,
+            Scope::Keys => Self::Keys,
+            Scope::Values => Self::Values,
+        }
+    }
+}
+
+fn split<'de, D: Deserializer<'de>>(source: D) -> Result<u16, D::Error> {
+    let number = u16::deserialize(source).ok();
+    let number = number.filter(|percent| (20..=80).contains(percent));
+    number.ok_or_else(|| D::Error::custom("the split is a number from 20 to 80"))
 }
 
 fn indent<'de, D: Deserializer<'de>>(source: D) -> Result<u8, D::Error> {
@@ -80,6 +122,15 @@ impl Config {
             let lines: Vec<_> = error.lines().map(text::printable).collect();
             lines.join("\n").trim_start_matches("error: ").into()
         })
+    }
+
+    /// How much of the history to keep.
+    pub fn limits(&self) -> Limits {
+        Limits {
+            entries: self.history_entries,
+            entry_size: self.history_entry_kb.saturating_mul(1024),
+            total_size: self.history_total_mb.saturating_mul(1024 * 1024),
+        }
     }
 
     pub fn theme(&self) -> Theme {
@@ -148,11 +199,17 @@ mod tests {
         assert!(!format!("{colors:?}").contains("None"), "{colors:?}");
         let colors = None;
         assert_eq!(Config { colors, ..config }, Config::default());
-        for name in ["indent", "strict", "history", "mouse", "line_numbers"] {
-            assert!(text.contains(&format!("{name}: ")), "{name}");
-        }
-        for name in ["show_source", "visual", "theme", "colors"] {
-            assert!(text.contains(&format!("{name}:")), "{name}");
+        // Leaving out a setting would not be noticed above. An unknown one lists them all.
+        let error = error("?: 1");
+        let known = error.lines().next().unwrap().split("one of ").nth(1);
+        let known: Vec<_> = known.unwrap().split(", ").collect();
+        assert!(known.len() > 10, "{known:?}");
+        for name in known {
+            let name = name.trim_matches('`');
+            assert!(
+                text.contains(&format!("\n{name}:")) || name == "indent",
+                "{name}"
+            );
         }
     }
 
@@ -185,6 +242,9 @@ mod tests {
             ("theme: solar\n", "`gruvbox-dark`"),
             ("indent: 17\n", "from 0 to 16"),
             ("indent: two\n", "from 0 to 16"),
+            ("split: 90\n", "from 20 to 80"),
+            ("icons: emoji\n", "`nerd`"),
+            ("history_entries: -1\n", "line 1"),
             ("visual: map\n", "`graph`"),
             ("strict: maybe\n", "line 1"),
         ] {

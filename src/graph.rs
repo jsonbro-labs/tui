@@ -190,7 +190,8 @@ fn title(outline: &Outline, line: usize) -> Result<String, CoreError> {
         }
         (None, None) => "$".into(),
     };
-    Ok(fit_start(title.chars(), MAX_LABEL + 8))
+    let title = fit_start(title.chars(), MAX_LABEL + 8);
+    Ok(theme::kind(node.node_type).content.into_owned() + &title)
 }
 
 fn row(outline: &Outline, line: usize, card: Option<usize>) -> Result<Row, CoreError> {
@@ -626,14 +627,14 @@ mod tests {
         assert_eq!(
             drawn,
             [
-                "                   ╭─ user ──────╮",
-                "╭─ $ ───────╮  ╭───┤ name  \"Ada\" │",
+                "                   ╭─ ◆ user ────╮",
+                "╭─ ◆ $ ─────╮  ╭───┤ name  \"Ada\" │",
                 "│ id    7   │  │   ╰─────────────╯",
                 "│ user  {1} ├──╯",
-                "│ tags  [2] ├──╮   ╭─ tags ─╮",
-                "╰───────────╯  ╰───┤ 0  \"x\" │",
-                "                   │ 1  \"y\" │",
-                "                   ╰────────╯",
+                "│ tags  [2] ├──╮   ╭─ ≡ tags ─╮",
+                "╰───────────╯  ╰───┤ 0  \"x\"   │",
+                "                   │ 1  \"y\"   │",
+                "                   ╰──────────╯",
             ]
         );
     }
@@ -730,6 +731,6 @@ mod tests {
     #[test]
     fn a_single_value_is_a_card() {
         let drawn = draw(&mut Canvas::default(), &mut outline("\"hi\""), 20, 3);
-        assert_eq!(drawn, ["╭─ $ ──╮", "│ \"hi\" │", "╰──────╯"]);
+        assert_eq!(drawn, ["╭─ “ $ ─╮", "│ \"hi\"  │", "╰───────╯"]);
     }
 }

@@ -7,12 +7,25 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Entries kept in each list, not counting pinned ones.
-const MAX_ENTRIES: usize = 50;
-/// Bytes kept of one document.
-const MAX_ENTRY_SIZE: usize = 128 * 1024;
-/// Bytes kept of all documents together.
-const MAX_TOTAL_SIZE: usize = 5 * 1024 * 1024;
+/// How much to keep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Entries in each list, not counting pinned ones.
+    pub entries: usize,
+    /// Bytes of one document.
+    pub entry_size: usize,
+    /// Bytes of all documents together.
+    pub total_size: usize,
+}
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            entries: 50,
+            entry_size: 128 * 1024,
+            total_size: 5 * 1024 * 1024,
+        }
+    }
+}
 const MAX_PINNED: usize = 10;
 const MAX_FILES: usize = 20;
 
@@ -28,10 +41,11 @@ pub struct Kept {
     pub size: u64,
 }
 impl Kept {
-    pub fn new(name: &str, text: &str, lines: bool) -> Self {
+    /// Keep a document, or the start of one that has more than `most` bytes.
+    pub fn new(name: &str, text: &str, lines: bool, most: usize) -> Self {
         Self {
             name: name.into(),
-            text: text[..text.floor_char_boundary(MAX_ENTRY_SIZE)].into(),
+            text: text[..text.floor_char_boundary(most)].into(),
             lines,
             size: text.len() as u64,
         }
@@ -102,18 +116,23 @@ impl Lists {
         }
     }
 
+    /// Bytes of all documents together.
+    pub fn bytes(&self) -> usize {
+        let both = self.documents.iter().chain(&self.comparisons);
+        both.map(Entry::bytes).sum()
+    }
+
     /// Drop the oldest entries until everything fits. Pinned ones always stay.
-    fn trim(&mut self) {
+    fn trim(&mut self, limits: Limits) {
         for entries in [&mut self.documents, &mut self.comparisons] {
             let mut kept = 0;
             entries.retain(|entry| {
                 kept += usize::from(!entry.pinned);
-                entry.pinned || kept <= MAX_ENTRIES
+                entry.pinned || kept <= limits.entries
             });
         }
-        let both = || self.documents.iter().chain(&self.comparisons);
-        let mut total: usize = both().map(Entry::bytes).sum();
-        while total > MAX_TOTAL_SIZE {
+        let mut total = self.bytes();
+        while total > limits.total_size {
             // The oldest of a list is its last one.
             let last = |entries: &[Entry]| entries.iter().rposition(|entry| !entry.pinned);
             let (document, comparison) = (last(&self.documents), last(&self.comparisons));
@@ -135,6 +154,7 @@ impl Lists {
 pub struct History {
     /// Absent when nothing is to be kept after quitting.
     file: Option<PathBuf>,
+    pub limits: Limits,
     pub lists: Lists,
 }
 
@@ -143,6 +163,7 @@ impl History {
     pub fn open(file: PathBuf) -> io::Result<Self> {
         Ok(Self {
             lists: read(&file)?,
+            limits: Limits::default(),
             file: Some(file),
         })
     }
@@ -239,7 +260,7 @@ impl History {
     /// Change the lists here and in the file.
     fn change(&mut self, change: impl FnOnce(&mut Lists)) -> io::Result<()> {
         change(&mut self.lists);
-        self.lists.trim();
+        self.lists.trim(self.limits);
         let Some(file) = &self.file else {
             return Ok(());
         };
@@ -297,8 +318,12 @@ pub fn ago(time: u64, now: u64) -> String {
 mod tests {
     use super::*;
 
+    const MAX_ENTRIES: usize = 50;
+    const MAX_ENTRY_SIZE: usize = 128 * 1024;
+    const MAX_TOTAL_SIZE: usize = 5 * 1024 * 1024;
+
     fn document(text: &str) -> Vec<Kept> {
-        vec![Kept::new("a", text, false)]
+        vec![Kept::new("a", text, false, MAX_ENTRY_SIZE)]
     }
 
     #[test]
@@ -317,11 +342,11 @@ mod tests {
 
     #[test]
     fn a_large_document_is_cut_between_characters() {
-        let kept = Kept::new("a", &"é".repeat(MAX_ENTRY_SIZE), false);
+        let kept = Kept::new("a", &"é".repeat(MAX_ENTRY_SIZE), false, MAX_ENTRY_SIZE);
         assert!(kept.is_cut());
         assert!(kept.text.len() <= MAX_ENTRY_SIZE);
         assert_eq!(kept.size, 2 * MAX_ENTRY_SIZE as u64);
-        assert!(!Kept::new("a", "é", false).is_cut());
+        assert!(!Kept::new("a", "é", false, 2).is_cut());
     }
 
     #[test]
@@ -353,6 +378,20 @@ mod tests {
                 .text
                 .starts_with("44")
         );
+    }
+
+    #[test]
+    fn the_limits_can_be_chosen() {
+        let mut history = History::default();
+        history.limits.entries = 2;
+        for n in 0..4 {
+            history.add(document(&n.to_string())).unwrap();
+        }
+        assert_eq!(history.lists.documents.len(), 2);
+        history.limits.total_size = 1;
+        history.add(document("5")).unwrap();
+        assert_eq!(history.lists.documents.len(), 1);
+        assert_eq!(history.lists.bytes(), 1);
     }
 
     #[test]

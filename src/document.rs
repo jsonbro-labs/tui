@@ -54,6 +54,10 @@ pub struct Loaded {
     pub repairs: Vec<PlacedRepair>,
     /// How many records there were, for line-delimited input.
     pub records: Option<usize>,
+    /// Bytes it was read from.
+    pub bytes: u64,
+    /// How many values it has, and containers.
+    pub nodes: usize,
     /// The text it was read from.
     pub source: JsString,
     /// Where in the source each formatted line starts, in order.
@@ -67,12 +71,13 @@ impl Loaded {
     /// most of the input out.
     pub fn from_bytes(name: &str, bytes: &[u8], how: Reading) -> Result<Self, CoreError> {
         let text = String::from_utf8_lossy(bytes);
+        let bytes = bytes.len() as u64;
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let source: Vec<u16> = text.encode_utf16().collect();
         let options = ParseOptions::default();
         let name = printable(name);
         if how.lines {
-            return Self::from_records(name, source, None, how);
+            return Self::from_records(name, source, bytes, None, how);
         }
         let document = parse_utf16(&source, &options)?;
         let cut_short = |repair: &Repair| repair.kind == RepairKind::TrailingContent;
@@ -83,7 +88,7 @@ impl Loaded {
                     && matches!(source.get(record.offset), Some(0x5b | 0x7b))
             };
             if records.len() > 1 && records.iter().all(whole) {
-                return Self::from_records(name, source, Some(records), how);
+                return Self::from_records(name, source, bytes, Some(records), how);
             }
         }
         let formatted = format(&document, &how.format())?;
@@ -92,6 +97,8 @@ impl Loaded {
             path: None,
             repairs: place_repairs(&document, &formatted)?,
             records: None,
+            bytes,
+            nodes: document.node_count(),
             starts: starts(&document, &formatted)?,
             source: document.coordinate_text().clone(),
             formatted: Rc::new(formatted),
@@ -105,6 +112,7 @@ impl Loaded {
     fn from_records(
         name: String,
         source: Vec<u16>,
+        bytes: u64,
         records: Option<Vec<Record>>,
         how: Reading,
     ) -> Result<Self, CoreError> {
@@ -127,7 +135,8 @@ impl Loaded {
         joined.push(b']'.into());
         // What this repairs is only a missing comma between the values of one record, or
         // what the record has reported already.
-        let formatted = format(&parse_utf16(&joined, &options)?, &how.format())?;
+        let document = parse_utf16(&joined, &options)?;
+        let formatted = format(&document, &how.format())?;
 
         let mut starts = vec![0];
         let mut repairs = Vec::new();
@@ -153,6 +162,8 @@ impl Loaded {
             formatted: Rc::new(formatted),
             repairs,
             records: Some(count),
+            bytes,
+            nodes: document.node_count(),
             source: JsString::from_units(source),
             starts,
         })

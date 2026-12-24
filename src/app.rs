@@ -101,7 +101,8 @@ pub struct Prompt {
 
 /// What is on top of the views and takes the keys.
 pub enum Overlay {
-    Help,
+    /// The keys, scrolled down by some rows.
+    Help(usize),
     Copy,
     Search(Prompt),
     Open(OpenDialog, Target),
@@ -136,6 +137,11 @@ pub struct Settings {
     pub graph: bool,
     pub line_numbers: bool,
     pub show_source: bool,
+    /// Percent for the source, or the text beside a picture.
+    pub split: u16,
+    pub search: SearchScope,
+    /// Most work for matching two arrays by content.
+    pub align_budget: usize,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -145,6 +151,9 @@ impl Default for Settings {
             graph: false,
             line_numbers: true,
             show_source: false,
+            split: 50,
+            search: SearchScope::All,
+            align_budget: 1_000_000,
         }
     }
 }
@@ -163,6 +172,9 @@ pub struct App {
     pub show_source: bool,
     /// Whether the formatted text is next to the picture.
     pub show_text: bool,
+    /// Whether only one pane is on view.
+    pub maximized: bool,
+    pub split: u16,
     pub options: SearchOptions,
     pub zones: Vec<(Rect, Zone)>,
     /// Where the graph was last held by the mouse.
@@ -178,7 +190,7 @@ impl App {
         Self {
             mode: Mode::Format,
             opened: None,
-            diff: Comparison::new(settings.strict, settings.how),
+            diff: Comparison::new(settings.strict, settings.align_budget, settings.how),
             overlay: None,
             message: None,
             history,
@@ -186,7 +198,10 @@ impl App {
             line_numbers: settings.line_numbers,
             show_source: settings.show_source,
             show_text: true,
+            maximized: false,
+            split: settings.split,
             options: SearchOptions {
+                scope: settings.search,
                 max_work: MAX_SEARCH_WORK,
                 ..SearchOptions::default()
             },
@@ -226,7 +241,8 @@ impl App {
 
     /// Show a document, and remember it unless it comes from the history.
     pub fn show(&mut self, loaded: Loaded, target: Target, remember: bool) {
-        let kept = remember.then(|| keep(&loaded));
+        let most = self.history.limits.entry_size;
+        let kept = remember.then(|| keep(&loaded, most));
         if let Some(path) = loaded.path.clone().filter(|_| remember) {
             self.remember(|history| history.add_file(&path));
         }
@@ -255,7 +271,10 @@ impl App {
             self.diff.pane = Pane::Changes;
             if remember && !failed {
                 let sides = [&self.diff.original, &self.diff.modified];
-                let kept = sides.into_iter().flatten().map(|side| keep(&side.loaded));
+                let kept = sides
+                    .into_iter()
+                    .flatten()
+                    .map(|side| keep(&side.loaded, most));
                 let kept = kept.collect();
                 self.remember(|history| history.add(kept));
             }
@@ -406,7 +425,10 @@ impl App {
             KeyCode::Char('1') => self.go_to_mode(Mode::Format),
             KeyCode::Char('2') => self.go_to_mode(Mode::Visual),
             KeyCode::Char('3') => self.go_to_mode(Mode::Diff),
-            KeyCode::Char('?') => self.overlay = Some(Overlay::Help),
+            KeyCode::Char('?') => self.overlay = Some(Overlay::Help(0)),
+            KeyCode::Char('z') => self.maximized = !self.maximized,
+            KeyCode::Char('[') => self.split = self.split.saturating_sub(5).max(20),
+            KeyCode::Char(']') => self.split = (self.split + 5).min(80),
             KeyCode::Char('o') => self.ask_for_file(self.target()),
             KeyCode::Char('p') => self.effects.push(Effect::Paste),
             KeyCode::Char('H') => self.open_history(),
@@ -514,11 +536,12 @@ impl App {
                 return Ok(true);
             }
             KeyCode::Char('s') if is_visual => {
-                self.show_text = !self.show_text;
+                // What is asked for has to be seen.
+                self.show_text = std::mem::take(&mut self.maximized) || !self.show_text;
                 return Ok(true);
             }
             KeyCode::Char('s') => {
-                self.show_source = !self.show_source;
+                self.show_source = std::mem::take(&mut self.maximized) || !self.show_source;
                 return Ok(true);
             }
             KeyCode::Char('t') if is_visual => {
@@ -557,7 +580,7 @@ impl App {
             KeyCode::Home | KeyCode::Char('g') => 0,
             KeyCode::End | KeyCode::Char('G') => usize::MAX,
             KeyCode::Char('s') => {
-                self.show_source = !self.show_source;
+                self.show_source = std::mem::take(&mut self.maximized) || !self.show_source;
                 return Ok(true);
             }
             KeyCode::Esc | KeyCode::Enter | KeyCode::Char('r') => {
@@ -690,8 +713,24 @@ impl App {
         match self.mode {
             Mode::Format | Mode::Visual => self.opened = None,
             Mode::Diff => {
-                if self.may_lose_changes(warned, "Press Ctrl+K again") {
-                    self.diff.clear();
+                let pane = self.diff.pane;
+                let is_one = match pane {
+                    Pane::Original => self.diff.original.is_some(),
+                    Pane::Modified => self.diff.modified.is_some(),
+                    Pane::Changes => false,
+                };
+                // Without the modified document, what was applied is still there.
+                if (is_one && pane == Pane::Modified)
+                    || self.may_lose_changes(warned, "Press Ctrl+K again")
+                {
+                    let result = match is_one {
+                        true => self.diff.remove(pane),
+                        false => {
+                            self.diff.clear();
+                            Ok(())
+                        }
+                    };
+                    self.check(result);
                 }
             }
         }
@@ -830,7 +869,20 @@ impl App {
             return;
         }
         match overlay {
-            Overlay::Help => self.overlay = None,
+            Overlay::Help(top) => {
+                *top = match key.code {
+                    KeyCode::Down | KeyCode::Char('j') => *top + 1,
+                    KeyCode::Up | KeyCode::Char('k') => top.saturating_sub(1),
+                    KeyCode::PageDown | KeyCode::Char(' ') => *top + 10,
+                    KeyCode::PageUp => top.saturating_sub(10),
+                    KeyCode::Home | KeyCode::Char('g') => 0,
+                    KeyCode::End | KeyCode::Char('G') => usize::MAX,
+                    _ => {
+                        self.overlay = None;
+                        return;
+                    }
+                }
+            }
             Overlay::Copy => {
                 self.overlay = None;
                 if let KeyCode::Char(key) = key.code {
@@ -1078,7 +1130,7 @@ impl App {
             self.open_text(&kept.name, &kept.text, kept.lines, target, false);
         }
         if entry.documents.iter().any(Kept::is_cut) {
-            self.fail("Only the first 128 KB of this were kept");
+            self.fail("Only the start of this was kept");
         }
     }
 
@@ -1093,7 +1145,7 @@ impl App {
                 MouseEventKind::ScrollUp => KeyCode::Up,
                 _ => return,
             };
-            if let Some(Overlay::Open(..) | Overlay::History(_)) = self.overlay {
+            if let Some(Overlay::Open(..) | Overlay::History(_) | Overlay::Help(_)) = self.overlay {
                 self.key(KeyEvent::from(code));
             }
             return;
@@ -1266,9 +1318,9 @@ fn pick(outline: &mut Outline, row: usize) -> Result<(), CoreError> {
     Ok(())
 }
 
-fn keep(loaded: &Loaded) -> Kept {
+fn keep(loaded: &Loaded, most: usize) -> Kept {
     let text = loaded.source.to_utf8_lossy();
-    Kept::new(&loaded.name, &text, loaded.records.is_some())
+    Kept::new(&loaded.name, &text, loaded.records.is_some(), most)
 }
 
 fn capitalized(text: &str) -> String {
@@ -1618,11 +1670,10 @@ mod tests {
         assert!(app.mode == Mode::Visual);
         mouse(&mut app, click, 5, 3);
         assert_eq!(app.opened.as_ref().unwrap().tree.path(), "$.order");
-        mouse(&mut app, click, 33, 0);
+        mouse(&mut app, click, 40, 0);
         assert!(app.mode == Mode::Diff);
     }
 
-    /// Every key in every view, with and without documents, in odd sizes.
     #[test]
     fn everything_is_drawn_in_the_colors_of_the_theme() {
         let every = crate::theme::choose_distinct();
@@ -1675,6 +1726,119 @@ mod tests {
         assert!(app.graph);
     }
 
+    #[test]
+    fn one_pane_can_take_all_the_room_and_borders_can_be_moved() {
+        let mut app = app(ORDER);
+        assert!(press(&mut app, "s").contains(" Source "), "beside the text");
+        assert!(!press(&mut app, "z").contains(" Source "));
+        // Asking for the source shows it, rather than hiding what is not on view.
+        assert!(press(&mut app, "s").contains(" Source "));
+        let width = |app: &App| {
+            let source = app.zones.iter().find(|(_, zone)| *zone == Zone::Source);
+            source.unwrap().0.width
+        };
+        let before = width(&app);
+        press(&mut app, "]]");
+        assert_eq!(width(&app), before + 12);
+        press(&mut app, &"[".repeat(30));
+        assert_eq!(width(&app), 22);
+
+        press(&mut app, "d⎋");
+        app.paste("{}");
+        let screen = press(&mut app, "z");
+        assert!(screen.contains("Changes") && !screen.contains("Original"));
+        let screen = press(&mut app, "⇥");
+        assert!(screen.contains("Modified") && !screen.contains("Changes"));
+    }
+
+    #[test]
+    fn one_side_of_a_comparison_can_be_cleared() {
+        let clear = |app: &mut App| {
+            app.key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+            draw(app, 120, 30)
+        };
+        let mut app = app(r#"{"a": 1}"#);
+        press(&mut app, "d⎋");
+        app.paste(r#"{"a": 2}"#);
+        press(&mut app, "a⇥");
+        assert_eq!(app.diff.pane, Pane::Modified);
+        // What was applied is still there, so nothing is lost and nothing is asked.
+        clear(&mut app);
+        assert!(app.diff.modified.is_none() && app.diff.unsaved);
+        app.paste(r#"{"a": 2}"#);
+        assert!(press(&mut app, "").contains("No differences"));
+        press(&mut app, "⇥⇥");
+        assert_eq!(app.diff.pane, Pane::Original);
+        assert!(clear(&mut app).contains("not saved"));
+        assert!(app.diff.original.is_some());
+        clear(&mut app);
+        assert!(app.diff.original.is_none() && app.diff.modified.is_some());
+    }
+
+    #[test]
+    fn the_status_says_how_the_document_is() {
+        let mut fine = app("{\"a\": [1, 2]}");
+        let screen = press(&mut fine, "");
+        assert!(screen.contains("Valid JSON") && screen.contains("13 B"));
+        assert!(press(&mut fine, "2").contains("4 nodes"));
+        assert!(press(&mut app("{a: 1}"), "").contains("Repaired"));
+        assert!(!press(&mut app(""), "").contains("JSON ·"));
+    }
+
+    #[test]
+    fn all_of_the_help_can_be_reached() {
+        for (width, height) in [(120, 40), (100, 24), (80, 24), (50, 12)] {
+            for mode in ["1", "2", "3"] {
+                let mut app = app(ORDER);
+                press(&mut app, mode);
+                press(&mut app, "?");
+                let mut seen = draw(&mut app, width, height);
+                assert!(seen.contains("this view"), "{seen}");
+                for _ in 0..80 {
+                    app.key(KeyEvent::from(KeyCode::Down));
+                    seen += &draw(&mut app, width, height);
+                }
+                for text in [
+                    "Apply, reject",
+                    "Tree or graph",
+                    "Next and prev",
+                    "This help",
+                ] {
+                    assert!(seen.contains(text), "{text} at {width}x{height}");
+                }
+                // Scrolling stops at the end, so one key up is seen.
+                let last = draw(&mut app, width, height);
+                app.key(KeyEvent::from(KeyCode::Up));
+                let is_whole = draw(&mut app, width, height) == last;
+                assert_eq!(is_whole, (width, height) == (120, 40), "{last}");
+                app.key(KeyEvent::from(KeyCode::Esc));
+                assert!(app.overlay.is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn icons_change_nothing_but_how_it_looks() {
+        use crate::icons::{Icons, choose};
+        for icons in [Icons::Nerd, Icons::None, Icons::Unicode] {
+            choose(icons);
+            let mut app = app("{\"a\": [1, null], b: 2}");
+            let screen = press(&mut app, "");
+            let has_nerd = screen.contains('\u{eb0f}');
+            assert_eq!(has_nerd, icons == Icons::Nerd, "{screen}");
+            assert_eq!(copied(&mut app, "2jyp"), "$.a");
+            // Tabs are clicked where they are drawn.
+            let tab = app
+                .zones
+                .iter()
+                .find(|(_, zone)| *zone == Zone::Mode(Mode::Diff));
+            let (area, _) = *tab.unwrap();
+            mouse(&mut app, MouseEventKind::Down(MouseButton::Left), area.x, 0);
+            assert_eq!(app.mode, Mode::Diff);
+        }
+    }
+
+    /// Every key in every view, with and without documents, in odd sizes.
     #[test]
     fn no_key_breaks_any_view() {
         let keys: Vec<KeyCode> = (' '..='~')

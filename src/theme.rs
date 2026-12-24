@@ -1,9 +1,10 @@
 //! Colors. Unless the user chooses others they are the terminal's own, so they follow its theme.
 
+use crate::icons::{self, Icon};
 use jsonbro_core::{Change, LineTokenKind, NodeType};
 use ratatui::buffer::Buffer;
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::text::Line;
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType};
 use serde::{Deserialize, Deserializer, de};
 use std::cell::Cell;
@@ -37,6 +38,8 @@ macro_rules! colors {
 colors! {
     text,
     background,
+    /// Behind the lines at the top and the bottom, keys, and the line the cursor is on.
+    surface,
     /// Frames, punctuation, hints. If it is the default, text is dimmed instead.
     muted,
     /// What is active: its frame, the cursor, keys to press.
@@ -89,6 +92,7 @@ impl Preset {
 const TERMINAL: Theme = Theme {
     text: Color::Reset,
     background: Color::Reset,
+    surface: Color::Reset,
     muted: Color::Reset,
     accent: Color::Blue,
     selection: Color::Blue,
@@ -112,6 +116,7 @@ const TERMINAL: Theme = Theme {
 const CATPPUCCIN_MOCHA: Theme = Theme {
     text: rgb(0xcdd6f4),
     background: rgb(0x1e1e2e),
+    surface: rgb(0x2a2b3d),
     muted: rgb(0x7f849c),
     accent: rgb(0x89b4fa),
     selection: rgb(0x45475a),
@@ -135,6 +140,7 @@ const CATPPUCCIN_MOCHA: Theme = Theme {
 const DRACULA: Theme = Theme {
     text: rgb(0xf8f8f2),
     background: rgb(0x282a36),
+    surface: rgb(0x343746),
     muted: rgb(0x7283b5),
     accent: rgb(0xbd93f9),
     selection: rgb(0x44475a),
@@ -158,6 +164,7 @@ const DRACULA: Theme = Theme {
 const GRUVBOX_DARK: Theme = Theme {
     text: rgb(0xebdbb2),
     background: rgb(0x282828),
+    surface: rgb(0x32302f),
     muted: rgb(0x928374),
     accent: rgb(0xfe8019),
     selection: rgb(0x504945),
@@ -181,6 +188,7 @@ const GRUVBOX_DARK: Theme = Theme {
 const GITHUB_LIGHT: Theme = Theme {
     text: rgb(0x1f2328),
     background: rgb(0xffffff),
+    surface: rgb(0xeff2f5),
     muted: rgb(0x59636e),
     accent: rgb(0x0969da),
     selection: rgb(0x0969da),
@@ -362,11 +370,61 @@ pub fn selected(active: bool) -> Style {
     }
 }
 
-pub fn change(change: &Change) -> (&'static str, Color) {
+pub fn change(change: &Change) -> (Icon, Color) {
     match change {
-        Change::Added { .. } => ("+", get().added),
-        Change::Removed { .. } => ("−", get().removed),
-        Change::Modified { .. } => ("~", get().modified),
+        Change::Added { .. } => (Icon::Added, get().added),
+        Change::Removed { .. } => (Icon::Removed, get().removed),
+        Change::Modified { .. } => (Icon::Modified, get().modified),
+    }
+}
+
+/// The icon of a kind of value, in its color.
+pub fn kind(kind: NodeType) -> Span<'static> {
+    let accent = Style::new().fg(get().accent);
+    let (icon, style) = match kind {
+        NodeType::Object => (Icon::Object, accent),
+        NodeType::Array => (Icon::Array, accent),
+        NodeType::String => (Icon::String, value(kind)),
+        NodeType::Number => (Icon::Number, value(kind)),
+        NodeType::Boolean => (Icon::Boolean, value(kind)),
+        NodeType::Null => (Icon::Null, value(kind)),
+    };
+    Span::styled(icon.space(), style)
+}
+
+/// Behind bars and the line the cursor is on.
+pub fn surface() -> Style {
+    Style::new().bg(get().surface)
+}
+
+/// A key to press, as a cap.
+pub fn key_cap(key: &str) -> Span<'static> {
+    let style = surface().fg(get().accent).add_modifier(Modifier::BOLD);
+    Span::styled(format!(" {key} "), style)
+}
+
+/// A filled label.
+pub fn pill(text: &str, color: Color) -> Vec<Span<'static>> {
+    let theme = get();
+    let color = if color == Color::Reset {
+        theme.accent
+    } else {
+        color
+    };
+    let filled = Style::new().add_modifier(Modifier::BOLD);
+    let filled = match (has_colors(), theme.background) {
+        (false, _) => filled.add_modifier(Modifier::REVERSED),
+        // What the terminal has behind its text is not known. Its colors are all light.
+        (true, Color::Reset) => filled.fg(Color::Black).bg(color),
+        (true, background) => filled.fg(background).bg(color),
+    };
+    match icons::ends() {
+        Some([left, right]) => vec![
+            Span::styled(left, Style::new().fg(color)),
+            Span::styled(text.to_owned(), filled),
+            Span::styled(right, Style::new().fg(color)),
+        ],
+        None => vec![Span::styled(format!(" {text} "), filled)],
     }
 }
 
@@ -445,6 +503,8 @@ mod tests {
                 &[theme.success, theme.warning, theme.error],
             );
             on(theme.background, 3.5, &[theme.muted]);
+            on(theme.surface, 3.0, &[theme.muted, theme.accent]);
+            on(theme.surface, 7.0, &[theme.text]);
             on(theme.found_text, 4.5, &[theme.found, theme.current_found]);
             on(
                 theme.selection_text,

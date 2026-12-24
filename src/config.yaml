@@ -13,10 +13,25 @@
 # Use the mouse. Without it the terminal can select text.
 #mouse: true
 
-# What is shown at first. Keys change these too: #, s and t.
+# How much of the history to keep: entries in each list, KB of one document, MB of all.
+#history_entries: 50
+#history_entry_kb: 128
+#history_total_mb: 5
+
+# Arrays are matched by content if the product of their lengths is not above this, and by
+# position otherwise.
+#array_align_budget: 1000000
+
+# What is shown at first. Keys change these too: #, s, t, [ and ], and Tab in a search.
 #line_numbers: true
 #show_source: false
 #visual: tree         # or graph
+#split: 50            # percent for the source, or the text beside a picture. 20 to 80
+#search: all          # or keys, or values
+
+# Icons: unicode, nerd or none. `nerd` needs a Nerd Font (https://www.nerdfonts.com) in your
+# terminal. If you see boxes instead of icons, it has none.
+#icons: unicode
 
 # The theme: terminal, catppuccin-mocha, dracula, gruvbox-dark or github-light.
 # `terminal` uses the colors of your terminal.
@@ -31,6 +46,7 @@
 #colors:
 #  text: default
 #  background: default
+#  surface: default           # behind bars, keys and the line the cursor is on
 #  muted: default             # frames, punctuation, hints. default is dimmed text
 #  accent: blue               # active frame, cursor, keys to press
 #  selection: blue            # behind the selected row
