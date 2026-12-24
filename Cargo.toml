@@ -5,7 +5,7 @@ edition = "2024"
 rust-version = "1.93"
 license = "MIT"
 repository = "https://github.com/jsonbro-labs/tui"
-description = "JSONBro in the terminal: read, repair and search JSON"
+description = "Format, picture and compare JSON in your terminal, even when it is broken"
 publish = false
 
 [[bin]]
