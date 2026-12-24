@@ -1,7 +1,7 @@
 //! The event loop, and what reaches outside the app: the clipboard and the editor.
 
 use crate::app::{App, Effect};
-use crate::{theme, ui};
+use crate::ui;
 use arboard::Clipboard;
 use crossterm::clipboard::CopyToClipboard;
 use crossterm::event::{
@@ -10,7 +10,6 @@ use crossterm::event::{
 };
 use crossterm::execute;
 use ratatui::DefaultTerminal;
-use ratatui::style::{Color, Style};
 use std::io::{self, Read, Write, stdout};
 use std::process::{Command, Stdio};
 
@@ -54,15 +53,7 @@ struct Outside {
 impl Outside {
     fn serve(&mut self, app: &mut App, terminal: &mut DefaultTerminal) -> io::Result<()> {
         loop {
-            terminal.draw(|frame| {
-                ui::draw(app, frame);
-                if !theme::has_colors() {
-                    // The backend leaves colors out itself, but loses bold and the like then.
-                    let plain = Style::new().fg(Color::Reset).bg(Color::Reset);
-                    let area = frame.area();
-                    frame.buffer_mut().set_style(area, plain);
-                }
-            })?;
+            terminal.draw(|frame| ui::draw(app, frame))?;
             match event::read()? {
                 Event::Key(key) if key.kind != KeyEventKind::Release => app.key(key),
                 Event::Paste(text) => app.paste(&text),

@@ -93,7 +93,10 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
         Mode::Diff => draw_diff(app, frame, body),
     };
     if let Err(error) = drawn {
-        frame.render_widget(Paragraph::new(error.to_string()).red(), body);
+        frame.render_widget(
+            Paragraph::new(error.to_string()).fg(theme::get().error),
+            body,
+        );
     }
     match &app.overlay {
         Some(Overlay::Search(prompt)) => draw_prompt(prompt, &app.options, frame, status),
@@ -108,13 +111,11 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
         Some(Overlay::History(dialog)) => draw_history(dialog, &app.history, frame),
         Some(Overlay::Search(_)) | None => {}
     }
+    theme::finish(frame.buffer_mut());
 }
 
 fn draw_header(app: &mut App, frame: &mut Frame, area: Rect) {
-    let mut spans = vec![
-        " jsonbro ".bold().fg(Color::White).bg(theme::ACCENT),
-        " ".into(),
-    ];
+    let mut spans = vec![Span::styled(" jsonbro ", theme::selected(true)), " ".into()];
     let mut x = area.x + 10;
     for (mode, label) in [
         (Mode::Format, " 1 Format "),
@@ -185,7 +186,7 @@ fn draw_text(
             .filter(|(lines, _)| lines.contains(&line));
         let mut spans = vec![match marked {
             Some((_, color)) => "▌".fg(*color),
-            None if line == outline.cursor && look.active => "▌".fg(theme::ACCENT),
+            None if line == outline.cursor && look.active => "▌".fg(theme::get().accent),
             None => " ".into(),
         }];
         let number = match look.numbers {
@@ -194,7 +195,7 @@ fn draw_text(
         };
         let (number, marker) = (Span::from(number), Span::from(marker));
         spans.extend(match line == outline.cursor {
-            true if look.active => [number.bold().fg(theme::ACCENT), marker.bold()],
+            true if look.active => [number.bold().fg(theme::get().accent), marker.bold()],
             true => [number.bold(), marker.bold()],
             false => [number.dim(), marker.dim()],
         });
@@ -323,7 +324,10 @@ fn draw_format(app: &mut App, frame: &mut Frame, area: Rect) -> Result<(), CoreE
     let mut block = theme::pane(title(opened), is_active);
     if repairs > 0 {
         let repairs = counted(repairs, "repair", "repairs");
-        let badge = Line::from(vec![format!(" {repairs} ").yellow(), "r ".dim()]);
+        let badge = Line::from(vec![
+            format!(" {repairs} ").fg(theme::get().warning),
+            "r ".dim(),
+        ]);
         block = block.title_top(badge.alignment(Alignment::Right));
     }
     let inner = block.inner(right);
@@ -359,7 +363,7 @@ fn draw_welcome(frame: &mut Frame, area: Rect) {
     frame.render_widget(block, area);
     let key = |key: &'static str, what: &'static str| {
         Line::from(vec![
-            format!("{key:>3}  ").bold().fg(theme::ACCENT),
+            format!("{key:>3}  ").bold().fg(theme::get().accent),
             format!("{what:<24}").into(),
         ])
     };
@@ -389,9 +393,9 @@ fn draw_repairs(opened: &Opened, selected: usize, frame: &mut Frame, area: Rect)
         let repair = &placed.repair;
         let position = format!("{}:{}", repair.position.line, repair.position.column);
         let mark = match repair.severity {
-            Severity::Info => " • ".blue(),
-            Severity::Warning => " ▲ ".yellow(),
-            Severity::Error => " ✖ ".red(),
+            Severity::Info => " • ".fg(theme::get().accent),
+            Severity::Warning => " ▲ ".fg(theme::get().warning),
+            Severity::Error => " ✖ ".fg(theme::get().error),
         };
         let message = printable(&repair.message.to_utf8_lossy());
         Line::from(vec![mark, format!("{position:>8}  ").dim(), message.into()])
@@ -427,7 +431,7 @@ fn draw_visual(app: &mut App, frame: &mut Frame, area: Rect) -> Result<(), CoreE
         false => [area, Rect::ZERO],
     };
     let shape = |on: bool, name: &'static str| match on {
-        true => name.bold().fg(theme::ACCENT),
+        true => name.bold().fg(theme::get().accent),
         false => name.dim(),
     };
     let shapes = Line::from(vec![
@@ -459,7 +463,7 @@ fn draw_visual(app: &mut App, frame: &mut Frame, area: Rect) -> Result<(), CoreE
             numbers: app.line_numbers,
             active: false,
             search,
-            mark: Some((selected, theme::ACCENT)),
+            mark: Some((selected, theme::get().accent)),
         };
         draw_text(&mut opened.text, &look, frame, inner)?;
         app.zones.push((inner, Zone::Text));
@@ -510,7 +514,7 @@ fn draw_tree(
         };
         rows.push(Line::from(vec![
             match is_selected {
-                true => "▌".fg(theme::ACCENT),
+                true => "▌".fg(theme::get().accent),
                 false => " ".into(),
             },
             indent.dim(),
@@ -551,13 +555,13 @@ fn draw_diff(app: &mut App, frame: &mut Frame, area: Rect) -> Result<(), CoreErr
         }
         let mut block = theme::pane(line, is_active);
         if is_original && app.diff.unsaved {
-            let badge = Line::from(vec![" unsaved ".yellow(), "w ".dim()]);
+            let badge = Line::from(vec![" unsaved ".fg(theme::get().warning), "w ".dim()]);
             block = block.title_top(badge.alignment(Alignment::Right));
         } else if let Some(side) = side
             && !side.loaded.repairs.is_empty()
         {
             let repairs = counted(side.loaded.repairs.len(), "repair", "repairs");
-            let badge = Line::from(format!(" {repairs} ").yellow());
+            let badge = Line::from(format!(" {repairs} ").fg(theme::get().warning));
             block = block.title_top(badge.alignment(Alignment::Right));
         }
         let inner = block.inner(area);
@@ -597,14 +601,15 @@ fn draw_changes(diff: &Comparison, frame: &mut Frame, area: Rect) -> Rect {
     let is_active = diff.pane == Pane::Changes;
     let mut block = theme::pane(" Changes ".bold(), is_active);
     if diff.strict {
-        block = block.title_top(Line::from(" strict ".yellow()).alignment(Alignment::Right));
+        block = block
+            .title_top(Line::from(" strict ".fg(theme::get().warning)).alignment(Alignment::Right));
     }
     let inner = block.inner(area);
     frame.render_widget(block, area);
     if diff.changes.is_empty() {
         let lines = match diff.is_ready() {
             true => vec![
-                Line::from("No differences".bold().green()),
+                Line::from("No differences".bold().fg(theme::get().success)),
                 Line::from("The order of keys does not count.".dim()),
             ],
             false => vec![Line::from("Two documents are needed to compare.".dim())],
@@ -618,9 +623,9 @@ fn draw_changes(diff: &Comparison, frame: &mut Frame, area: Rect) -> Rect {
     let mut chips = vec![" ".into()];
     for (filter, name, color) in [
         (Filter::All, "All", Color::Reset),
-        (Filter::Added, "+", theme::ADDED),
-        (Filter::Removed, "−", theme::REMOVED),
-        (Filter::Modified, "~", theme::MODIFIED),
+        (Filter::Added, "+", theme::get().added),
+        (Filter::Removed, "−", theme::get().removed),
+        (Filter::Modified, "~", theme::get().modified),
     ] {
         let chip = format!(" {name} {} ", grouped(diff.count(filter))).fg(color);
         chips.push(match filter == diff.filter {
@@ -640,8 +645,8 @@ fn draw_changes(diff: &Comparison, frame: &mut Frame, area: Rect) -> Rect {
         let (sign, color) = theme::change(&operation.change);
         let state = match diff.states[at] {
             State::Pending => "  ".into(),
-            State::Applied => "✓ ".green(),
-            State::Rejected => "✗ ".red(),
+            State::Applied => "✓ ".fg(theme::get().success),
+            State::Rejected => "✗ ".fg(theme::get().error),
         };
         // The path gets what the values leave, and at least half of the row.
         let values = summary(&operation.change, room);
@@ -714,9 +719,9 @@ fn draw_status(app: &App, frame: &mut Frame, area: Rect) {
     if let Some(message) = &app.message {
         // It may need the whole line, and what it covers is still there after the next key.
         let color = if message.is_error {
-            Color::Red
+            theme::get().error
         } else {
-            Color::Green
+            theme::get().success
         };
         let text = fit_start(
             message.text.chars(),
@@ -826,7 +831,7 @@ fn draw_hints(app: &App, frame: &mut Frame, area: Rect) {
             break;
         }
         used += length;
-        spans.push(format!(" {key} ").fg(theme::ACCENT));
+        spans.push(format!(" {key} ").fg(theme::get().accent));
         spans.push(format!("{what}  ").dim());
     }
     frame.render_widget(Line::from(spans), area);
@@ -844,7 +849,7 @@ fn draw_prompt(prompt: &Prompt, options: &SearchOptions, frame: &mut Frame, area
     };
     let mut right = Vec::new();
     if let Some(error) = &prompt.error {
-        right.push(format!("{} ", printable(error)).red());
+        right.push(format!("{} ", printable(error)).fg(theme::get().error));
     }
     right.push(scope.bold());
     right.push(on(options.match_case, "case"));
@@ -858,7 +863,7 @@ fn draw_prompt(prompt: &Prompt, options: &SearchOptions, frame: &mut Frame, area
     let room = usize::from(left_area.width).saturating_sub(4);
     let (text, cursor) = prompt.field.view(room);
     frame.render_widget(
-        Line::from(vec![" / ".bold().fg(theme::ACCENT), text.into()]),
+        Line::from(vec![" / ".bold().fg(theme::get().accent), text.into()]),
         left_area,
     );
     frame.set_cursor_position((left_area.x + 3 + cursor as u16, left_area.y));
@@ -891,7 +896,7 @@ fn draw_help(frame: &mut Frame) {
         column.extend(keys.iter().map(|(key, what)| {
             let room = 10_usize.saturating_sub(width(key));
             Line::from(vec![
-                format!(" {key}{} ", " ".repeat(room)).fg(theme::ACCENT),
+                format!(" {key}{} ", " ".repeat(room)).fg(theme::get().accent),
                 (*what).into(),
             ])
         }));
@@ -915,7 +920,7 @@ fn draw_copies(app: &App, frame: &mut Frame) {
     let copies = app.copies();
     let inner = popup(frame, "Copy", 34, copies.len() as u16 + 2);
     let lines = copies.into_iter().map(|(key, what)| {
-        let key = format!("  {key}  ").bold().fg(theme::ACCENT);
+        let key = format!("  {key}  ").bold().fg(theme::get().accent);
         Line::from(vec![key, what.into()])
     });
     frame.render_widget(Paragraph::new(lines.collect::<Vec<_>>()), inner);
@@ -927,7 +932,7 @@ fn draw_field(field: &crate::text::Field, label: &str, frame: &mut Frame, area: 
     let used = width(label) + 2;
     let (text, cursor) = field.view(usize::from(row.width).saturating_sub(used + 1));
     let line = Line::from(vec![
-        format!(" {label} ").bold().fg(theme::ACCENT),
+        format!(" {label} ").bold().fg(theme::get().accent),
         text.into(),
     ]);
     frame.render_widget(line, row);
@@ -963,7 +968,7 @@ fn draw_open(dialog: &OpenDialog, app: &App, frame: &mut Frame) {
         let (label, kind) = match item.kind {
             Kind::Recent => (label.into(), "recent"),
             Kind::Json => (label.into(), ""),
-            Kind::Folder => (format!("{label}/").fg(theme::ACCENT), ""),
+            Kind::Folder => (format!("{label}/").fg(theme::get().accent), ""),
             Kind::Other => (label.dim(), ""),
         };
         Line::from(vec!["  ".into(), label, space.into(), kind.dim()])
@@ -1011,7 +1016,7 @@ fn draw_history(dialog: &HistoryDialog, history: &History, frame: &mut Frame) {
     let now = now();
     let row = |at: usize, name: String, facts: String, details: String| {
         let mark = match dialog.marked.contains(&at) {
-            true => "● ".fg(theme::ACCENT),
+            true => "● ".fg(theme::get().accent),
             false => "  ".into(),
         };
         let name = fit_start(name.chars(), room / 3);

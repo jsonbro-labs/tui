@@ -12,7 +12,7 @@ jsonbro                          # start empty and paste something
 
 Built with [Ratatui](https://ratatui.rs) on
 [`jsonbro-core`](https://github.com/jsonbro-labs/core), the engine every JSONBro frontend
-is moving to. Colors are your terminal's own.
+is moving to. Colors are your terminal's own, unless you [choose others](#settings).
 
 ## Views
 
@@ -68,12 +68,52 @@ an array, so the path of the first one is `$[0]`. Each line is repaired on its o
 repairs name the line of the file. Saving to a file with one of these endings writes lines
 again. Use `--lines` to read piped input or any other file this way.
 
+## Settings
+
+Settings are in `~/.config/jsonbro/config.yaml`, or under `$XDG_CONFIG_HOME`. On Windows they
+are in `%APPDATA%\jsonbro\config.yaml`. The file is optional. This writes one that lists every
+setting, and never replaces yours:
+
+```sh
+jsonbro --init-config
+```
+
+| Setting | Without a file | |
+|---|---|---|
+| `indent` | `2` | Spaces for each level, up to 16 |
+| `strict` | `false` | Leave out of comparisons what is only in the second document |
+| `history` | `true` | Remember files and documents |
+| `mouse` | `true` | Use the mouse |
+| `line_numbers` | `true` | Show line numbers |
+| `show_source` | `false` | Show the source next to the formatted text |
+| `visual` | `tree` | Start Visual with a `tree` or a `graph` |
+| `theme` | `terminal` | `terminal`, `catppuccin-mocha`, `dracula`, `gruvbox-dark` or `github-light` |
+| `colors` | | Colors to use instead of the theme's |
+
+The `terminal` theme uses your terminal's own colors. To change only some colors of a theme:
+
+```yaml
+theme: gruvbox-dark
+colors:
+  background: default   # keep the terminal's
+  key: light-blue       # a color of the terminal
+  number: 208           # one of its 256 colors
+  accent: "#ff8800"     # quotes are needed, or YAML takes it for a comment
+```
+
+[`src/config.yaml`](src/config.yaml) lists all colors. Terminals that do not announce 24-bit
+color in `$COLORTERM` get the closest of the 256 colors. If `$NO_COLOR` is set there are none
+at all, whatever the theme.
+
+Options on the command line go before the file. `--config FILE` reads another one, and
+`--no-config` none. A mistake in the file is reported with its line, and nothing is opened.
+
 ## What it keeps
 
 Files you open, and the text of documents and comparisons, are kept in
 `~/.local/state/jsonbro/history.json`, or under `$XDG_STATE_HOME`. Only you can read that
 file. It holds 20 files, 50 documents and 50 comparisons, and the first 128 KB of each text.
-Use `--no-history` to neither read nor write it.
+Use `--no-history`, or `history: false` in the settings, to neither read nor write it.
 
 Over SSH, copying goes through your terminal, which has to support OSC 52.
 
@@ -90,9 +130,10 @@ cargo clippy --all-targets -- -D warnings
 | File | Holds |
 |---|---|
 | `src/main.rs` | Arguments |
+| `src/config.rs`, `src/config.yaml` | Settings, and the file `--init-config` writes |
 | `src/terminal.rs` | The event loop, clipboard and editor |
 | `src/app.rs` | State, and what each key does to it |
-| `src/ui.rs`, `src/theme.rs` | Drawing, colors |
+| `src/ui.rs`, `src/theme.rs` | Drawing, themes |
 | `src/dialogs.rs` | Opening, saving, history |
 | `src/document.rs` | Reading, and finding the line for every repair |
 | `src/outline.rs` | Moving, folding and searching in a document |

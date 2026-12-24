@@ -129,10 +129,24 @@ pub struct Message {
 }
 
 /// What can be chosen when starting.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 pub struct Settings {
     pub how: Reading,
     pub strict: bool,
+    pub graph: bool,
+    pub line_numbers: bool,
+    pub show_source: bool,
+}
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            how: Reading::default(),
+            strict: false,
+            graph: false,
+            line_numbers: true,
+            show_source: false,
+        }
+    }
 }
 
 pub struct App {
@@ -168,9 +182,9 @@ impl App {
             overlay: None,
             message: None,
             history,
-            graph: false,
-            line_numbers: true,
-            show_source: false,
+            graph: settings.graph,
+            line_numbers: settings.line_numbers,
+            show_source: settings.show_source,
             show_text: true,
             options: SearchOptions {
                 max_work: MAX_SEARCH_WORK,
@@ -1609,6 +1623,58 @@ mod tests {
     }
 
     /// Every key in every view, with and without documents, in odd sizes.
+    #[test]
+    fn everything_is_drawn_in_the_colors_of_the_theme() {
+        let every = crate::theme::choose_distinct();
+        let mut seen = std::collections::HashSet::new();
+        let mut look = |app: &mut App, keys: &str| {
+            for key in std::iter::once("").chain(keys.split_inclusive(|_| true)) {
+                press(app, key);
+                let mut terminal = Terminal::new(TestBackend::new(120, 30)).unwrap();
+                terminal.draw(|frame| ui::draw(app, frame)).unwrap();
+                for cell in &terminal.backend().buffer().content {
+                    seen.extend([cell.fg, cell.bg]);
+                }
+            }
+        };
+        look(&mut app(""), "123?");
+        let text = "{name: 'a', \"b\": [1, null, {\"a\": tru}], \"c\": \"a\"";
+        look(&mut app(text), "?⎋sr↓↓⎋/a⏎n2tjl?⎋y⎋w⎋H⎋o⎋/zzz⏎");
+        let mut comparing = app(ORDER);
+        press(&mut comparing, "d⎋");
+        comparing.paste(r#"{"order": {"id": 8, "new": 1}, "more": 2}"#);
+        look(&mut comparing, "axSS⇥⇥⇥wqq");
+        for color in &seen {
+            assert!(every.contains(color), "{color} is not of the theme");
+        }
+        for color in &every {
+            assert!(seen.contains(color), "{color} is never used");
+        }
+    }
+
+    #[test]
+    fn settings_are_what_is_shown_first() {
+        let settings = Settings {
+            graph: true,
+            line_numbers: false,
+            show_source: true,
+            ..Settings::default()
+        };
+        let mut app = App::new(settings, History::default());
+        app.paste("{a: 1}");
+        let screen = press(&mut app, "");
+        assert!(screen.contains(" Source "), "{screen}");
+        assert!(!screen.contains(" 2     \"a\""), "{screen}");
+        // The graph is laid out and on view without pressing t.
+        let screen = press(&mut app, "2");
+        assert!(
+            screen.contains("╮") && screen.contains("line 1"),
+            "{screen}"
+        );
+        assert_eq!(app.opened.as_ref().unwrap().canvas.drawn().0, 2);
+        assert!(app.graph);
+    }
+
     #[test]
     fn no_key_breaks_any_view() {
         let keys: Vec<KeyCode> = (' '..='~')

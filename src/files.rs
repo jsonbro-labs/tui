@@ -42,6 +42,18 @@ pub fn replace(path: &Path, text: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// A folder for the files of programs: from a variable, or in the user's home.
+pub fn user_folder(windows: &str, standard: &str, in_home: &str) -> Option<PathBuf> {
+    let from = |name| std::env::var_os(name).map(PathBuf::from);
+    if cfg!(windows) {
+        return from(windows);
+    }
+    // A relative one is to be ignored, says the standard.
+    from(standard)
+        .filter(|path| path.is_absolute())
+        .or_else(|| Some(std::env::home_dir()?.join(in_home)))
+}
+
 /// A typed path, with `~` for the home folder.
 pub fn expand(typed: &str) -> PathBuf {
     let home = || std::env::home_dir().filter(|home| !home.as_os_str().is_empty());

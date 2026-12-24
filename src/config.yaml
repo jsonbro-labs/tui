@@ -1,0 +1,51 @@
+# Settings of jsonbro. A line that starts with # has no effect: remove it to change something.
+# The values here are the ones used without this file. The command line goes before it.
+
+# Spaces for each level, from 0 to 16.
+#indent: 2
+
+# Leave out of comparisons what is only in the second document.
+#strict: false
+
+# Remember files and documents you opened.
+#history: true
+
+# Use the mouse. Without it the terminal can select text.
+#mouse: true
+
+# What is shown at first. Keys change these too: #, s and t.
+#line_numbers: true
+#show_source: false
+#visual: tree         # or graph
+
+# The theme: terminal, catppuccin-mocha, dracula, gruvbox-dark or github-light.
+# `terminal` uses the colors of your terminal.
+#theme: terminal
+
+# Colors to use instead of the theme's. Each is one of:
+# - a color of your terminal: black, red, green, yellow, blue, magenta, cyan, gray, dark-gray,
+# light-red, light-green, light-yellow, light-blue, light-magenta, light-cyan or white
+# - a number from 0 to 255
+# - "#rrggbb", in quotes, because YAML takes # for a comment
+# - default, for the color your terminal uses for text or behind it
+#colors:
+#  text: default
+#  background: default
+#  muted: default             # frames, punctuation, hints. default is dimmed text
+#  accent: blue               # active frame, cursor, keys to press
+#  selection: blue            # behind the selected row
+#  inactive_selection: dark-gray
+#  selection_text: white
+#  key: cyan
+#  string: green
+#  number: yellow
+#  literal: magenta           # true, false, null
+#  added: green
+#  removed: red
+#  modified: yellow
+#  success: green
+#  warning: yellow
+#  error: red
+#  found: yellow              # behind what a search found
+#  current_found: light-yellow
+#  found_text: black

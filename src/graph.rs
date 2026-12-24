@@ -436,7 +436,7 @@ impl Canvas {
         }
         for ((x, y), (sides, lit)) in links.cells {
             let style = if lit {
-                Style::new().fg(theme::ACCENT)
+                Style::new().fg(theme::get().accent)
             } else {
                 theme::dim()
             };
@@ -517,7 +517,7 @@ fn draw_card(card: &Card, outline: &Outline, search: Option<&Search>, pen: &mut 
     }
     let active = card.line == cursor || card.rows.iter().any(|row| row.line == cursor);
     let frame = if active {
-        Style::new().fg(theme::ACCENT)
+        Style::new().fg(theme::get().accent)
     } else {
         theme::dim()
     };

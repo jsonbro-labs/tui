@@ -149,16 +149,8 @@ impl History {
 
     /// Where the history is kept for this user.
     pub fn default_file() -> Option<PathBuf> {
-        let from = |name| std::env::var_os(name).map(PathBuf::from);
-        let folder = if cfg!(windows) {
-            from("LOCALAPPDATA")
-        } else {
-            // A relative one is to be ignored, says the standard.
-            from("XDG_STATE_HOME")
-                .filter(|path| path.is_absolute())
-                .or_else(|| Some(std::env::home_dir()?.join(".local/state")))
-        };
-        Some(folder?.join("jsonbro/history.json"))
+        let folder = files::user_folder("LOCALAPPDATA", "XDG_STATE_HOME", ".local/state")?;
+        Some(folder.join("jsonbro/history.json"))
     }
 
     pub fn add_file(&mut self, path: &Path) -> io::Result<()> {
