@@ -1495,6 +1495,36 @@ mod tests {
     }
 
     #[test]
+    fn long_numbers_keep_their_digits() {
+        // A double holds none of these, and takes the two ids for the same number.
+        let (old, new) = ("9007199254740993", "9007199254740992");
+        let text = format!(r#"{{"id": {old}, "big": 1e400, "pi": 3.141592653589793238}}"#);
+        let mut app = app(&text);
+        let screen = press(&mut app, &format!("/{old}⏎"));
+        assert!(screen.contains("match 1/1"), "{screen}");
+        assert!(app.opened.as_ref().unwrap().loaded.repairs.is_empty());
+        assert_eq!(copied(&mut app, "yv"), old);
+        assert_eq!(copied(&mut app, "ym"), text.replace(' ', ""));
+        for view in ["2", "t"] {
+            assert!(press(&mut app, view).contains(old));
+        }
+
+        let folder = tempfile::tempdir().unwrap();
+        let path = |name: &str| folder.path().join(name);
+        let records = |to| format!("{{\"to\":{to}}}\n{{\"to\":-12345678901234567890}}\n");
+        fs::write(path("a.ndjson"), records(new)).unwrap();
+        fs::write(path("b.ndjson"), records(old)).unwrap();
+        let mut app = App::new(Settings::default(), History::default());
+        start(&mut app, &[path("a.ndjson"), path("b.ndjson")]).unwrap();
+        let screen = press(&mut app, "");
+        assert!(screen.contains("change 1/1"), "{screen}");
+        assert!(screen.contains("…0992 → …0993"), "{screen}");
+        press(&mut app, "Aw⏎");
+        let merged = fs::read_to_string(path("a.merged.ndjson")).unwrap();
+        assert_eq!(merged, records(old));
+    }
+
+    #[test]
     fn a_document_is_compared_with_a_pasted_one() {
         let mut app = app(ORDER);
         press(&mut app, "d⎋");

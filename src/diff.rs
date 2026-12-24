@@ -446,13 +446,35 @@ pub fn summary(change: &Change, room: usize) -> String {
         Change::Added { value, .. } => preview(value, room),
         Change::Removed { old } => preview(old, room),
         Change::Modified { old, new } => {
-            // Each gets half, and what the other one does not need.
             let room = room.saturating_sub(3);
+            if let (Some(old), Some(new)) = (number(old), number(new))
+                && old.len() + new.len() > room
+            {
+                // Long ids often differ only at the end, which would be cut off.
+                let digits = old.bytes().zip(new.bytes());
+                let same = digits.take_while(|(old, new)| old == new).count();
+                let from = same.saturating_sub(3);
+                let part = |text: &str| {
+                    let start = if from > 0 { "…" } else { "" };
+                    fit_start(start.chars().chain(text[from..].chars()), room / 2)
+                };
+                return format!("{} → {}", part(&old), part(&new));
+            }
+            // Each gets half, and what the other one does not need.
             let needed = width(&preview(new, room));
             let old = preview(old, room.saturating_sub(needed).max(room / 2));
             let new = preview(new, room.saturating_sub(width(&old)));
             format!("{old} → {new}")
         }
+    }
+}
+
+/// The digits of a value that is a number.
+fn number(value: &Value) -> Option<String> {
+    match value.root().kind() {
+        NodeKind::Scalar(Scalar::Number(value)) => Some(format_number(*value)),
+        NodeKind::Scalar(Scalar::LongNumber(value)) => Some(value.as_str().into()),
+        _ => None,
     }
 }
 
@@ -480,6 +502,7 @@ fn write_preview(value: ValueRef<'_>, room: usize, out: &mut String) {
                 Scalar::Null => "null".into(),
                 Scalar::Boolean(value) => value.to_string(),
                 Scalar::Number(value) => format_number(*value),
+                Scalar::LongNumber(value) => value.as_str().chars().take(room + 1).collect(),
                 Scalar::String(value) => text(value),
             });
             return;
@@ -690,6 +713,22 @@ mod tests {
     }
 
     #[test]
+    fn long_numbers_are_cut_where_they_are_the_same() {
+        let shown = |old: &str, new: &str, room| {
+            let comparison = comparison(&format!("[{old}]"), &format!("[{new}]"));
+            let shown = summary(&comparison.changes[0].change, room);
+            assert!(width(&shown) <= room, "{shown}");
+            shown
+        };
+        let (old, new) = ("9007199254740992", "9007199254740993");
+        assert_eq!(shown(old, new, 35), format!("{old} → {new}"));
+        assert_eq!(shown(old, new, 34), "…0992 → …0993");
+        assert_eq!(shown("1", new, 15), "1 → 90071…");
+        assert_eq!(shown("9007199254740", new, 24), "…740 → …740993");
+        assert_eq!(shown(&"1".repeat(40), &"2".repeat(40), 13), "1111… → 2222…");
+    }
+
+    #[test]
     fn a_preview_reads_only_what_fits() {
         let value = |text: &str| Side::new(loaded(text), Reading::default()).unwrap().value;
         assert_eq!(
@@ -699,6 +738,8 @@ mod tests {
         assert_eq!(preview(&value("[1, 2, 3, 4, 5]"), 8), "[1, 2, …");
         let deep = "[".repeat(3_000);
         assert_eq!(preview(&value(&deep), 5), "[[[[…");
+        let long = "7".repeat(3_000);
+        assert_eq!(preview(&value(&long), 5), "7777…");
     }
 
     #[test]
