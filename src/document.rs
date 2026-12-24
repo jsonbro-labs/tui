@@ -5,6 +5,8 @@ use jsonbro_core::{
     CoordinateSpace, CoreError, Document, FormatOptions, FormattedDocument, JsString, LineKind,
     ParseOptions, Record, Repair, RepairKind, format, minify, parse_records_utf16, parse_utf16,
 };
+use serde::de::IgnoredAny;
+use std::borrow::Cow;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{self, Read};
@@ -52,6 +54,9 @@ pub struct Loaded {
     pub path: Option<PathBuf>,
     pub formatted: Rc<FormattedDocument>,
     pub repairs: Vec<PlacedRepair>,
+    /// What is wrong with the source although no repair says so. The core leaves out some,
+    /// such as a trailing comma.
+    pub unlisted: Option<String>,
     /// How many records there were, for line-delimited input.
     pub records: Option<usize>,
     /// Bytes it was read from.
@@ -70,12 +75,21 @@ impl Loaded {
     /// Without `how.lines` that is still found out where reading one document would leave
     /// most of the input out.
     pub fn from_bytes(name: &str, bytes: &[u8], how: Reading) -> Result<Self, CoreError> {
-        let text = String::from_utf8_lossy(bytes);
-        let bytes = bytes.len() as u64;
-        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let decoded = String::from_utf8_lossy(bytes);
+        let text = decoded.strip_prefix('\u{feff}').unwrap_or(&decoded);
+        let mut loaded = Self::read(printable(name), text, bytes.len() as u64, how)?;
+        if loaded.repairs.is_empty() {
+            loaded.unlisted = match decoded {
+                Cow::Owned(_) => Some("not all of it is UTF-8".into()),
+                Cow::Borrowed(_) => fault(text, loaded.records.is_some()),
+            };
+        }
+        Ok(loaded)
+    }
+
+    fn read(name: String, text: &str, bytes: u64, how: Reading) -> Result<Self, CoreError> {
         let source: Vec<u16> = text.encode_utf16().collect();
         let options = ParseOptions::default();
-        let name = printable(name);
         if how.lines {
             return Self::from_records(name, source, bytes, None, how);
         }
@@ -96,6 +110,7 @@ impl Loaded {
             name,
             path: None,
             repairs: place_repairs(&document, &formatted)?,
+            unlisted: None,
             records: None,
             bytes,
             nodes: document.node_count(),
@@ -161,6 +176,7 @@ impl Loaded {
             path: None,
             formatted: Rc::new(formatted),
             repairs,
+            unlisted: None,
             records: Some(count),
             bytes,
             nodes: document.node_count(),
@@ -169,11 +185,39 @@ impl Loaded {
         })
     }
 
+    /// Whether the source was JSON as it is.
+    pub fn is_valid(&self) -> bool {
+        self.repairs.is_empty() && self.unlisted.is_none()
+    }
+
     /// The name without its extension, for naming files made from it.
     pub fn stem(&self) -> String {
         let name = self.path.as_deref().and_then(Path::file_stem);
         name.map_or("untitled".into(), |name| name.to_string_lossy().into())
     }
+}
+
+/// The first thing in a text that is not JSON, and where. Records are several documents.
+fn fault(text: &str, records: bool) -> Option<String> {
+    // Values are only skipped, so neither depth nor size is a problem.
+    let result = match records {
+        true => serde_json::Deserializer::from_str(text)
+            .into_iter::<IgnoredAny>()
+            .try_for_each(|value| value.map(drop)),
+        false => serde_json::from_str::<IgnoredAny>(text).map(drop),
+    };
+    let error = result.err()?;
+    let said = error.to_string();
+    let what = match said.split(" at line ").next()? {
+        // Whatever else has no value or name where one belongs is listed as a repair.
+        "expected value" | "key must be a string" => "trailing comma before",
+        other => &format!("{other} at"),
+    };
+    // Repairs count UTF-16 units, and this counts bytes.
+    let line = text.split('\n').nth(error.line().saturating_sub(1))?;
+    let before = line.get(..error.column().saturating_sub(1));
+    let column = before.map_or(error.column(), |before| before.encode_utf16().count() + 1);
+    Some(format!("{what} {}:{column}", error.line()))
 }
 
 /// What is kept of a record until all are joined.
@@ -364,6 +408,67 @@ mod tests {
             .iter()
             .map(|placed| (placed.repair.kind, line(placed.line).trim().to_owned()))
             .collect()
+    }
+
+    #[test]
+    fn only_what_was_json_already_is_valid() {
+        let is_valid = |text: &[u8]| {
+            let loaded = Loaded::from_bytes("test", text, Reading::default()).unwrap();
+            loaded.is_valid()
+        };
+        let deep = "[".repeat(900) + &"]".repeat(900);
+        for text in [
+            r#"{"a": [1, 2], "b": {}}"#,
+            " \r\n\t[] \n",
+            "\u{feff}{}",
+            "1e400",
+            "[-0, 9007199254740993123]",
+            r#"["\ud800", "\u0000", "日本", {"": 1}]"#,
+            &deep,
+        ] {
+            assert!(is_valid(text.as_bytes()), "{text}");
+        }
+        for text in [
+            "[1, 2,]",
+            r#"{"a": 1,}"#,
+            r#"{"a": [1,], "b": 2}"#,
+            "[1] // why",
+            "[01]",
+            "[.5]",
+            "[+1]",
+            "[NaN]",
+            "[\"a\tb\"]",
+            r#"["\x"]"#,
+            "['a']",
+            "[1",
+            "[1] 2",
+        ] {
+            assert!(!is_valid(text.as_bytes()), "{text}");
+        }
+        assert!(!is_valid(b"[\"\xff\"]"), "not UTF-8");
+    }
+
+    #[test]
+    fn every_record_has_to_be_valid() {
+        assert!(records("{\"a\": 1}\n\n[2]\r\n3\n").is_valid());
+        assert!(records("").is_valid());
+        assert!(!records("{\"a\": 1}\n[2,]\n").is_valid());
+    }
+
+    #[test]
+    fn what_is_wrong_is_said_when_no_repair_does() {
+        let unlisted = |text: &str| {
+            let loaded = Loaded::from_bytes("test", text.as_bytes(), Reading::default()).unwrap();
+            assert!(loaded.repairs.is_empty(), "{text}");
+            loaded.unlisted.unwrap()
+        };
+        assert_eq!(unlisted("[1, 2,]"), "trailing comma before 1:7");
+        assert_eq!(unlisted("{\"日本\": 1,\n}"), "trailing comma before 2:1");
+        assert_eq!(unlisted("{\"日本\": 1,}"), "trailing comma before 1:10");
+        assert_eq!(unlisted("[01]"), "invalid number at 1:3");
+        assert_eq!(unlisted(r#"["\x"]"#), "invalid escape at 1:4");
+        let lines = records("{\"a\": 1}\n[2,]\n");
+        assert_eq!(lines.unlisted.unwrap(), "trailing comma before 2:4");
     }
 
     #[test]

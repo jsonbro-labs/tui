@@ -551,9 +551,14 @@ impl App {
                 return Ok(true);
             }
             KeyCode::Char('r') if !is_visual => {
-                match opened.loaded.repairs.is_empty() {
-                    true => self.say("Nothing was repaired"),
-                    false => opened.select_repair(0)?,
+                let loaded = &opened.loaded;
+                if !loaded.repairs.is_empty() {
+                    opened.select_repair(0)?;
+                } else if let Some(fault) = &loaded.unlisted {
+                    let text = format!("Repaired, but not listed: {fault}");
+                    self.say(&text);
+                } else {
+                    self.say("Nothing was repaired");
                 }
                 return Ok(true);
             }
@@ -1782,6 +1787,10 @@ mod tests {
         assert!(screen.contains("Valid JSON") && screen.contains("13 B"));
         assert!(press(&mut fine, "2").contains("4 nodes"));
         assert!(press(&mut app("{a: 1}"), "").contains("Repaired"));
+        // No repair is listed for this one, but it was not valid either.
+        let mut comma = app("{\"a\": 1,}");
+        assert!(press(&mut comma, "").contains("Repaired"));
+        assert!(press(&mut comma, "r").contains("trailing comma before 1:9"));
         assert!(!press(&mut app(""), "").contains("JSON ·"));
     }
 

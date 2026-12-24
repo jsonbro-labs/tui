@@ -31,7 +31,7 @@ You `curl` an API and get one line, 400 KB long, with one wrong quote in it. You
 
 JSONBro **repairs it, shows you what it repaired, and gets out of the way.**
 
-- **It fixes JSON, it doesn't grade it.** Single quotes, trailing commas, `True`/`None`, unquoted keys, a string that never ends. What it repaired is listed, down to the line and column, and picking a repair takes you there. Only dropped trailing commas are not listed.
+- **It fixes JSON, it doesn't grade it.** Single quotes, trailing commas, `True`/`None`, unquoted keys, a string that never ends. What it repaired is listed, down to the line and column, and picking a repair takes you there. A few small ones, such as dropped trailing commas, are not in the list, and <kbd>r</kbd> names the first of those instead.
 - **It doesn't fall over on big files.** A 12 MB document, 1.1 million lines once formatted, opens in 0.2 seconds on an M4 Mac.
 - **It doesn't touch your numbers.** `9007199254740993123` and `1e400` keep their digits instead of being rounded.
 - **It leaves your files alone.** None of them changes unless you save over it.

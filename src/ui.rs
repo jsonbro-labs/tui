@@ -855,7 +855,7 @@ fn draw_verdict(app: &App) -> Vec<Span<'static>> {
             (Icon::Diff, text, colors.accent)
         }
         (_, None) => return Vec::new(),
-        (_, Some(opened)) => match opened.loaded.repairs.is_empty() {
+        (_, Some(opened)) => match opened.loaded.is_valid() {
             true => (Icon::Valid, "Valid JSON".into(), colors.success),
             false => (Icon::Warning, "Repaired".into(), colors.warning),
         },
