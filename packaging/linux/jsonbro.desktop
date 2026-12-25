@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=JSONBro
+GenericName=JSON Workbench
+Comment=Format, picture and compare JSON in your terminal
+Exec=jsonbro %F
+Icon=jsonbro
+Terminal=true
+Categories=Development;Utility;
+MimeType=application/json;

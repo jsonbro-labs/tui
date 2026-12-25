@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://github.com/jsonbro-labs/tui/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jsonbro-labs/tui/ci.yml?style=for-the-badge&amp;logo=githubactions&amp;logoColor=white&amp;label=Tests&amp;labelColor=0A192F" alt="Test status"></a>
-  <img src="https://img.shields.io/badge/Rust-%E2%89%A51.93-1667F2?style=for-the-badge&amp;logo=rust&amp;logoColor=white&amp;labelColor=0A192F" alt="Requires Rust 1.93 or newer">
+  <a href="https://github.com/jsonbro-labs/tui/releases/latest"><img src="https://img.shields.io/github/v/release/jsonbro-labs/tui?style=for-the-badge&amp;label=Release&amp;labelColor=0A192F&amp;color=1667F2" alt="Latest release"></a>
   <img src="https://img.shields.io/badge/Runs%20on-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-1667F2?style=for-the-badge&amp;labelColor=0A192F" alt="Runs on macOS, Linux and Windows">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-1667F2?style=for-the-badge&amp;labelColor=0A192F" alt="MIT license"></a>
 </p>
@@ -88,11 +88,44 @@ A real structural comparison, not a line diff: reordered keys are not changes, a
 
 ## Getting started
 
-There is no ready-made download yet. With [Rust](https://rustup.rs) 1.93 or newer:
+On macOS or Linux, without `sudo`, into `~/.local/bin`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jsonbro-labs/tui/main/install.sh | sh
+```
+
+Or take a file from the [latest release](https://github.com/jsonbro-labs/tui/releases/latest):
+
+| System | File |
+|---|---|
+| Debian, Ubuntu and others with `apt` | `jsonbro_*.deb` |
+| Fedora, RHEL and others with `dnf` | `jsonbro-*.rpm` |
+| Any Linux | `jsonbro-*.AppImage`, or `jsonbro-*-linux-*.tar.gz` |
+| macOS 11 or newer | `jsonbro-*-macos-universal.tar.gz` |
+
+They are for Intel (`x86_64`, `amd64`) and ARM (`aarch64`, `arm64`), and the macOS one is for both. There is no download for Windows yet.
+
+<details>
+<summary><strong>Build it, update it, remove it</strong></summary>
+
+<br>
+
+With [Rust](https://rustup.rs) 1.93 or newer, on macOS, Linux or Windows:
 
 ```sh
 cargo install --locked --git https://github.com/jsonbro-labs/tui
 ```
+
+| Installed with | Update | Remove |
+|---|---|---|
+| The command at the top | Run it again | Run it with `sh -s -- --uninstall` at the end |
+| `.deb` | Install the new one | `sudo apt remove jsonbro` |
+| `.rpm` | Install the new one | `sudo dnf remove jsonbro` |
+| Cargo | Run it again | `cargo uninstall jsonbro-tui` |
+
+None of these removes your settings and history. macOS stops a copy you downloaded with a browser, because it is not notarized. `xattr -d com.apple.quarantine jsonbro` allows it.
+
+</details>
 
 Then give it something to read:
 
@@ -262,7 +295,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-After a change to how it looks, `python3 images/build.py` takes the pictures on this page again. What it needs is at the top of [the script](images/build.py).
+How a version is released is in [docs/RELEASING.md](docs/RELEASING.md). After a change to how it looks, `python3 images/build.py` takes the pictures on this page again. What it needs is at the top of [the script](images/build.py).
 
 <details>
 <summary><strong>Where things are</strong></summary>
@@ -283,6 +316,7 @@ After a change to how it looks, `python3 images/build.py` takes the pictures on 
 | `src/graph.rs` | The graph: layout, drawing, moving |
 | `src/diff.rs` | Comparing and applying |
 | `src/history.rs`, `src/files.rs` | What is kept, and writing files safely |
+| `install.sh`, `packaging` | Installing, and making and testing the packages |
 
 </details>
 
@@ -291,7 +325,7 @@ After a change to how it looks, `python3 images/build.py` takes the pictures on 
 
 <br>
 
-`jsonbro-core` is pinned to a commit in `Cargo.toml`. To try a local checkout without editing that file:
+`Cargo.toml` names a release of `jsonbro-core`. To try a local checkout without editing that file:
 
 ```sh
 cargo run --config 'patch."https://github.com/jsonbro-labs/core".jsonbro-core.path="../core/crates/jsonbro-core"' -- file.json

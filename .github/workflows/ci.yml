@@ -20,6 +20,16 @@ jobs:
           components: rustfmt, clippy
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+  packaging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck install.sh packaging/*.sh packaging/*/*.sh
+      - name: Check the workflows
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo rhysd/actionlint:1.7.12 -color
+      - name: The version and the changelog agree
+        run: packaging/release.sh check
   test:
     strategy:
       fail-fast: false

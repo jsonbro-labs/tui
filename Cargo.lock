@@ -772,7 +772,7 @@ dependencies = [
 [[package]]
 name = "jsonbro-core"
 version = "0.1.0"
-source = "git+https://github.com/jsonbro-labs/core?rev=85cdf2b641bfbfd65088de7c5dcb19b5b0583650#85cdf2b641bfbfd65088de7c5dcb19b5b0583650"
+source = "git+https://github.com/jsonbro-labs/core?tag=v0.1.0#4cd191df8068a80275f1dd35e6e8fba09e4a88c9"
 dependencies = [
  "ryu-js",
  "serde",

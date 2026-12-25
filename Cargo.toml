@@ -20,10 +20,27 @@ clap = { version = "4.6", features = ["derive"] }
 # `osc52`: copying through the terminal, for when it runs on another machine.
 # Its version must stay the one ratatui uses.
 crossterm = { version = "0.29", features = ["osc52", "use-dev-tty"] }
-jsonbro-core = { git = "https://github.com/jsonbro-labs/core", rev = "85cdf2b641bfbfd65088de7c5dcb19b5b0583650" }
+jsonbro-core = { version = "0.1.0", git = "https://github.com/jsonbro-labs/core", tag = "v0.1.0" }
 ratatui = "0.30.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde-saphyr = { version = "3.1", default-features = false, features = ["deserialize"] }
 tempfile = "3"
 unicode-width = "0.2"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+# The .rpm that packaging/linux/package.sh makes.
+[package.metadata.generate-rpm]
+name = "jsonbro"
+summary = "Format, picture and compare JSON in your terminal, even when it is broken"
+license = "MIT"
+url = "https://github.com/jsonbro-labs/tui"
+release = "1"
+auto-req = "no"
+assets = [
+    { source = "target/release/jsonbro", dest = "/usr/bin/jsonbro", mode = "755" },
+    { source = "LICENSE", dest = "/usr/share/licenses/jsonbro/LICENSE", mode = "644", doc = true },
+]
